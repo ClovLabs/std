@@ -1,0 +1,50 @@
+name: 'Pick packages'
+description: 'Packages picked in a dispatch and their publish order (requires checkout first)'
+
+inputs:
+  inputs:
+    description: 'Inputs of the dispatch as JSON: every one but channel is a package and its bump'
+    required: true
+
+outputs:
+  bumps:
+    description: 'Bump of each picked package, as JSON'
+    value: ${{ steps.pick.outputs.bumps }}
+  order:
+    description: 'Picked packages separated by spaces, dependencies first'
+    value: ${{ steps.order.outputs.order }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Pick
+      id: pick
+      shell: bash
+      env:
+        INPUTS: ${{ inputs.inputs }}
+      run: |
+        BUMPS=$(jq -c 'del(.channel) | with_entries(select(.value != "none"))' <<< "$INPUTS")
+        if [ "$BUMPS" = "{}" ]; then
+          echo "::error::Pick a bump for at least one package"
+          exit 1
+        fi
+        echo "bumps=$BUMPS" >> "$GITHUB_OUTPUT"
+
+    # Dependencies first, so a dependent never reaches npm before the new version it needs.
+    # Only the picked ones count: a package's folder is its name without @clov-std/
+    - name: Order by dependencies
+      id: order
+      shell: bash
+      env:
+        BUMPS: ${{ steps.pick.outputs.bumps }}
+      run: |
+        shopt -s inherit_errexit # a package without its folder stops the run
+        ORDER=$(for PKG in $(jq -r 'keys[]' <<< "$BUMPS"); do
+          jq -r --arg pkg "$PKG" --argjson picked "$(jq -c keys <<< "$BUMPS")" '
+            "\($pkg) \($pkg)",
+            ((.dependencies // {}) + (.peerDependencies // {}) | keys[]
+              | select(startswith("@clov-std/")) | ltrimstr("@clov-std/")
+              | select(IN($picked[])) | "\(.) \($pkg)")' "packages/$PKG/package.json"
+        done | tsort | xargs)
+        echo "order=$ORDER" >> "$GITHUB_OUTPUT"
+        echo "Order: $ORDER"

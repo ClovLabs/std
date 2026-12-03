@@ -18,38 +18,25 @@ fi
 if [ -z "$COMMITS" ]; then
   echo "- Release ${VERSION}" > /tmp/changelog.md
 else
-  # Group commits by conventional commit type
-  FEAT="" FIX="" PERF="" REFACTOR="" DOCS="" TEST="" BUILD="" STYLE="" CI="" CHORE="" OTHER=""
-
-  while IFS= read -r line; do
-    case "$line" in
-      feat*)    FEAT="${FEAT}\n- ${line}" ;;
-      fix*)     FIX="${FIX}\n- ${line}" ;;
-      perf*)    PERF="${PERF}\n- ${line}" ;;
-      refactor*) REFACTOR="${REFACTOR}\n- ${line}" ;;
-      docs*)    DOCS="${DOCS}\n- ${line}" ;;
-      test*)    TEST="${TEST}\n- ${line}" ;;
-      build*)   BUILD="${BUILD}\n- ${line}" ;;
-      style*)   STYLE="${STYLE}\n- ${line}" ;;
-      ci*)      CI="${CI}\n- ${line}" ;;
-      chore*)   CHORE="${CHORE}\n- ${line}" ;;
-      *)        OTHER="${OTHER}\n- ${line}" ;;
-    esac
-  done <<< "$COMMITS"
-
-  {
-    [ -n "$FEAT" ]     && printf "### 🚀 Features\n%b\n\n" "$FEAT"
-    [ -n "$FIX" ]      && printf "### 🐛 Bug Fixes\n%b\n\n" "$FIX"
-    [ -n "$PERF" ]     && printf "### ⚡ Performance\n%b\n\n" "$PERF"
-    [ -n "$REFACTOR" ] && printf "### ♻️ Refactors\n%b\n\n" "$REFACTOR"
-    [ -n "$DOCS" ]     && printf "### 📚 Documentation\n%b\n\n" "$DOCS"
-    [ -n "$TEST" ]     && printf "### 🧪 Tests\n%b\n\n" "$TEST"
-    [ -n "$BUILD" ]    && printf "### 🏗️ Build\n%b\n\n" "$BUILD"
-    [ -n "$STYLE" ]    && printf "### 🎨 Style\n%b\n\n" "$STYLE"
-    [ -n "$CI" ]       && printf "### 🔧 CI\n%b\n\n" "$CI"
-    [ -n "$CHORE" ]    && printf "### 🧹 Chores\n%b\n\n" "$CHORE"
-    [ -n "$OTHER" ]    && printf "### 📝 Other\n%b\n\n" "$OTHER"
-  } > /tmp/changelog.md
+  # Grouped by conventional commit type, anything else under Other
+  REST=$COMMITS
+  while read -r TYPE TITLE; do
+    GROUP=$(grep -a "^$TYPE" <<< "$REST" || true)
+    REST=$(grep -av "^$TYPE" <<< "$REST" || true)
+    if [ -n "$GROUP" ]; then printf '### %s\n\n%s\n\n' "$TITLE" "$(sed 's/^/- /' <<< "$GROUP")"; fi
+  done > /tmp/changelog.md << 'EOF'
+feat 🚀 Features
+fix 🐛 Bug Fixes
+perf ⚡ Performance
+refactor ♻️ Refactors
+docs 📚 Documentation
+test 🧪 Tests
+build 🏗️ Build
+style 🎨 Style
+ci 🔧 CI
+chore 🧹 Chores
+. 📝 Other
+EOF
 fi
 
 # Truncate if exceeding GitHub Release body limit (125 000 chars)
