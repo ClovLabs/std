@@ -62,8 +62,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 15
         outputs:
-            list: ${{ steps.pick.outputs.list }}
             bumps: ${{ steps.pick.outputs.bumps }}
+            order: ${{ steps.pick.outputs.order }}
         steps:
             # GitHub can't hide a run per branch: refuse here, not after the CI
             - name: Check branch
@@ -72,20 +72,14 @@ jobs:
                   echo "::error::Packages are published from main, not $GITHUB_REF_NAME"
                   exit 1
 
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
             - name: Pick packages
               id: pick
-              env:
-                  INPUTS: ${{ toJSON(inputs) }}
-              run: |
-                  BUMPS=$(jq -c 'del(.channel) | with_entries(select(.value != "none"))' <<< "$INPUTS")
-                  if [ "$BUMPS" = "{}" ]; then
-                    echo "::error::Pick a bump for at least one package"
-                    exit 1
-                  fi
-                  {
-                    echo "bumps=$BUMPS"
-                    echo "list=$(jq -c keys <<< "$BUMPS")"
-                  } >> "$GITHUB_OUTPUT"
+              uses: ./.github/actions/pick-packages
+              with:
+                  inputs: ${{ toJSON(inputs) }}
 
     ci:
         name: CI
@@ -103,6 +97,7 @@ jobs:
             id-token: write # npm trusted publishing + provenance
         env:
             BUMPS: ${{ needs.packages.outputs.bumps }}
+            ORDER: ${{ needs.packages.outputs.order }}
             CHANNEL: ${{ inputs.channel }}
         steps:
             - name: Release token
@@ -131,20 +126,6 @@ jobs:
               run: |
                   git config user.name 'clov-release[bot]'
                   git config user.email '356765987+clov-release[bot]@users.noreply.github.com'
-
-            # Dependencies first, so a dependent never reaches npm before the new version it needs.
-            # Only the picked ones count: a package's folder is its name without @clov-std/
-            - name: Order by dependencies
-              run: |
-                  ORDER=$(for PKG in $(jq -r 'keys[]' <<< "$BUMPS"); do
-                    jq -r --arg pkg "$PKG" --argjson picked "$(jq -c keys <<< "$BUMPS")" '
-                      "\($pkg) \($pkg)",
-                      ((.dependencies // {}) + (.peerDependencies // {}) | keys[]
-                        | select(startswith("@clov-std/")) | ltrimstr("@clov-std/")
-                        | select(IN($picked[])) | "\(.) \($pkg)")' "packages/$PKG/package.json"
-                  done | tsort | xargs)
-                  echo "ORDER=$ORDER" >> "$GITHUB_ENV"
-                  echo "Order: $ORDER"
 
             - name: Bump versions
               run: |

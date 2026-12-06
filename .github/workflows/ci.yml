@@ -4,14 +4,46 @@ run-name: "[CI] ${{ github.event.pull_request && format('#{0} {1}', github.event
 on:
     pull_request:
     workflow_dispatch:
+        # No package ticked: all of them
+        inputs:
+            common: &package
+                type: boolean
+                default: false
+            elysia-cache: *package
+            elysia-openapi: *package
+            elysia-ratelimit: *package
+            error: *package
+            i18n: *package
+            jwt: *package
+            kv-store: *package
+            logger: *package
+            registry: *package
+            totp: *package
     workflow_call:
 
 permissions:
     contents: read
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    # Two runs picking different packages don't cancel each other
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ join(inputs.*, '-') }}
     cancel-in-progress: true
+
+env:
+    # No package ticked, pull_request or deploy: all of them
+    PACKAGES: >-
+        ${{ !contains(toJSON(inputs), 'true') && '--filter=./packages/*' || '' }}
+        ${{ inputs.common && '--filter=./packages/common' || '' }}
+        ${{ inputs.elysia-cache && '--filter=./packages/elysia-cache' || '' }}
+        ${{ inputs.elysia-openapi && '--filter=./packages/elysia-openapi' || '' }}
+        ${{ inputs.elysia-ratelimit && '--filter=./packages/elysia-ratelimit' || '' }}
+        ${{ inputs.error && '--filter=./packages/error' || '' }}
+        ${{ inputs.i18n && '--filter=./packages/i18n' || '' }}
+        ${{ inputs.jwt && '--filter=./packages/jwt' || '' }}
+        ${{ inputs.kv-store && '--filter=./packages/kv-store' || '' }}
+        ${{ inputs.logger && '--filter=./packages/logger' || '' }}
+        ${{ inputs.registry && '--filter=./packages/registry' || '' }}
+        ${{ inputs.totp && '--filter=./packages/totp' || '' }}
 
 jobs:
     check:
@@ -21,7 +53,7 @@ jobs:
         strategy:
             fail-fast: true
             matrix:
-                check: [fmt:check, lint:github, test]
+                check: [build, fmt:check, lint:github, test]
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,8 +61,10 @@ jobs:
             - name: Setup Bun Project
               uses: ./.github/actions/setup-bun-project
 
-            - name: Build
-              run: bun run build
+            # The packages the others import (their dist). oxfmt only reads the sources
+            - name: Build dependencies
+              if: matrix.check != 'fmt:check'
+              run: bun run --filter=./packages/error --filter=./packages/common --filter=./packages/kv-store build
 
             - name: ${{ matrix.check }}
-              run: bun run ${{ matrix.check }}
+              run: bun run $PACKAGES ${{ matrix.check }}
