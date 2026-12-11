@@ -35,7 +35,7 @@
 		"test": "bun test --pass-with-no-tests --coverage"
 	},
 	"dependencies": {
-		"jose": "^6.3.0"
+		"jose": "^6.3.1"
 	},
 	"devDependencies": {
 		"@clov-std/error": "workspace:^",
